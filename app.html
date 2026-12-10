@@ -60,11 +60,45 @@
     var ua = navigator.userAgent || '';
     var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     var isAndroid = /Android/.test(ua);
+    // Facebook / Instagram / Messenger open links in their own in-app browser. There,
+    // https://play.google.com loads the Play WEB page inside the WebView (extra taps,
+    // sign-in prompts, and the install referrer is lost), so we hand off to the Play
+    // app with an intent:// link instead. Also matches TikTok and other common wrappers.
+    var inApp = /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Messenger|Line\/|musical_ly|Bytedance|wv\)/.test(ua);
+
+    // The page speaks the visitor's language: ads run in English, the site default is pt.
+    var lang = (navigator.language || 'pt').toLowerCase();
+    var L = /^pt/.test(lang) ? null : /^es/.test(lang) ? {
+      lede: 'Un lugar tranquilo para rezar cada día: la Palabra de hoy, el Rosario guiado y el Examen del día.',
+      ios: 'Descargar en el App Store', android: 'Disponible en Google Play',
+      facts: 'Gratis · Sin anuncios · No necesita cuenta', help: 'Ayuda', privacy: 'Privacidad', privacyHref: 'privacy-en.html'
+    } : {
+      lede: 'A quiet place to pray every day: the Verse of the Day, the guided Rosary and the Daily Examen.',
+      ios: 'Download on the App Store', android: 'Get it on Google Play',
+      facts: 'Free · No ads · No account needed', help: 'Help', privacy: 'Privacy', privacyHref: 'privacy-en.html'
+    };
+    if (L) {
+      document.documentElement.lang = /^es/.test(lang) ? 'es' : 'en';
+      document.querySelector('.lede').textContent = L.lede;
+      document.getElementById('ios').firstChild.nodeValue = L.ios;
+      document.getElementById('android').firstChild.nodeValue = L.android;
+      document.querySelector('.facts').textContent = L.facts;
+      var links = document.querySelectorAll('.foot a');
+      links[0].textContent = L.help;
+      links[1].textContent = L.privacy; links[1].href = L.privacyHref;
+    }
+
     // ?src=terco etc. → Play install referrer and App Store campaign token, so both
     // consoles show which page, flyer or message brought the install. Defaults to app-link.
     var src = (/[?&]src=([a-z0-9-]{1,40})(&|$)/.exec(location.search) || [])[1] || 'app-link';
-    document.getElementById('android').href = 'https://play.google.com/store/apps/details?id=com.oremos.app&referrer=' +
-      encodeURIComponent('utm_source=oremos-site&utm_medium=web&utm_campaign=' + src);
+    var referrer = encodeURIComponent('utm_source=oremos-site&utm_medium=web&utm_campaign=' + src);
+    var playWeb = 'https://play.google.com/store/apps/details?id=com.oremos.app&referrer=' + referrer;
+    // intent:// opens the Play Store app directly (keeps the referrer); if the Play app
+    // is missing, the browser falls back to the web page.
+    var playApp = 'intent://details?id=com.oremos.app&referrer=' + referrer +
+      '#Intent;scheme=market;package=com.android.vending;S.browser_fallback_url=' +
+      encodeURIComponent(playWeb) + ';end';
+    document.getElementById('android').href = (isAndroid && inApp) ? playApp : playWeb;
     // Same tag on the App Store: pt = our provider token, ct = campaign, so
     // App Store Connect › Analytics › Campaigns counts views and downloads per src.
     document.getElementById('ios').href = 'https://apps.apple.com/app/apple-store/id6814636414?pt=129296417&ct=' +
@@ -72,7 +106,8 @@
     var target = isIOS ? 'ios' : isAndroid ? 'android' : null;
     // Count the visit in LogLite so each channel (src) shows up within minutes, before
     // the stores' own reports catch up. Anonymous: no id, no cookies, only the tag, the
-    // kind of device, the browser language and the site the visitor came from.
+    // kind of device, the browser language, whether it is an in-app browser and the
+    // site the visitor came from.
     // sendBeacon (text/plain, no preflight) survives the redirect to the store below.
     try {
       var ref = '';
@@ -85,6 +120,7 @@
         src: src,
         referrer: ref,
         lang: navigator.language || '',
+        inApp: inApp,
         isTesting: /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:'
       });
       var url = 'https://loglite.vercel.app/api/ingest/oremos-b93294';
@@ -95,6 +131,8 @@
     var btn = document.getElementById(target);
     btn.classList.add('primary');
     btn.parentNode.insertBefore(btn, btn.parentNode.firstChild);
+    // If the automatic hand-off is blocked (in-app browsers often refuse to leave
+    // without a tap), the page stays up in the right language with the right button first.
     window.location.replace(btn.href);
   })();
 </script>
